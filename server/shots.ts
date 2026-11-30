@@ -1,15 +1,7 @@
-import fs from 'node:fs'
-import path from 'node:path'
-import { createHash } from 'node:crypto'
-import { SHOTS_DIR, log } from './util.ts'
+// Studio's screenshots of a site's pages. The desktop app takes them in a hidden window of its
+// own (electron/main.cjs sets globalThis.blueprintShot); in the browser version they come from
+// Edge or Chrome on this computer, driven by playwright-core. One at a time.
 
-// Screenshots of an app's live web build at phone size, for the floors of an
-// app's building. The desktop app takes them in a hidden window of its own
-// (electron/main.cjs sets globalThis.blueprintCapture); in the browser
-// version they come from Edge or Chrome on this computer, driven by
-// playwright-core. One at a time, kept on disk for a day.
-
-type Capture = (url: string, size: { width: number; height: number }) => Promise<Buffer>
 /** Studio's screenshots: any size, the whole page or what fits on screen, PNG or JPEG */
 export interface ShotOptions {
   width: number
@@ -22,40 +14,9 @@ export interface ShotOptions {
   mobile?: boolean
 }
 type Shot = (url: string, o: ShotOptions) => Promise<Buffer>
-const g = globalThis as { blueprintCapture?: Capture; blueprintShot?: Shot }
-
-const PHONE = { width: 390, height: 844 }
-const DIR = path.join(SHOTS_DIR, 'app')
-const KEEP = 24 * 3_600_000
+const g = globalThis as { blueprintShot?: Shot }
 
 let queue: Promise<unknown> = Promise.resolve()
-const busy = new Map<string, Promise<{ jpg: Buffer } | { error: string }>>()
-
-/** A phone-sized screenshot of `url`. `version` (the app's commit) makes a new push take fresh ones. */
-export function appShot(url: string, version: string): Promise<{ jpg: Buffer } | { error: string }> {
-  const file = path.join(DIR, `${createHash('sha1').update(`${url}|${version}`).digest('hex').slice(0, 20)}.jpg`)
-  try {
-    if (Date.now() - fs.statSync(file).mtimeMs < KEEP) return Promise.resolve({ jpg: fs.readFileSync(file) })
-  } catch {
-    /* not taken yet */
-  }
-  const running = busy.get(file)
-  if (running) return running
-  const job = (queue = queue.then(async () => {
-    try {
-      const jpg = await (g.blueprintCapture ?? browserCapture)(url, PHONE)
-      fs.mkdirSync(DIR, { recursive: true })
-      fs.writeFileSync(file, jpg)
-      return { jpg }
-    } catch (e) {
-      log('app shot', url, (e as Error).message)
-      return { error: (e as Error).message }
-    }
-  })) as Promise<{ jpg: Buffer } | { error: string }>
-  busy.set(file, job)
-  job.finally(() => busy.delete(file))
-  return job
-}
 
 /** A screenshot of a page Studio is showing (its preview, with your edits). One at a time. */
 export function pageShot(url: string, o: ShotOptions): Promise<Buffer> {
@@ -163,17 +124,4 @@ function closeLater() {
     browser = null
     was?.then((x) => x.close()).catch(() => {})
   }, 60_000)
-}
-
-async function browserCapture(url: string, size: { width: number; height: number }): Promise<Buffer> {
-  const b = await open()
-  const page = await b.newPage({ viewport: size, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
-  try {
-    await page.goto(url, { waitUntil: 'load', timeout: 45_000 })
-    await page.waitForTimeout(3500)
-    return await page.screenshot({ type: 'jpeg', quality: 82 })
-  } finally {
-    await page.close().catch(() => {})
-    closeLater()
-  }
 }

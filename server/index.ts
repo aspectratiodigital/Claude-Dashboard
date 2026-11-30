@@ -7,6 +7,7 @@ import { ghInstalled, ghToken, githubAuth, loadConfig, loadSettings, projectSett
 import { GitHub, listRepos, loadChange, loadRepo, whoami, type RepoData, type RepoInfo } from './github.ts'
 import { checkHealth, discoverPages, inspectPage, runPsi } from './health.ts'
 import { scanLocalSessions, type LocalSession } from './claude.ts'
+import { historyFor, historyThread, importExport, listExports, removeExport } from './history.ts'
 import { ask, findClaude, permissionMode, runClaude, stopAll, titleFor } from './assistant.ts'
 import { changePrompt } from '../src/data/describe.ts'
 import { deleteConversation, host, listConversations, loadShared, oneDriveSuggestion, saveConversation, savePrefs, saveSharedProjects, seedSyncFolder, syncDir, type StoredConversation } from './sync.ts'
@@ -15,8 +16,8 @@ import { MAX_UPLOAD, UPLOADS, WORKSPACE, openOnDesktop, opensSafely, readRaw, sa
 import { addKnowledgeFile, knowledgeDir, knowledgeFor, readKnowledge, removeKnowledgeFile, saveInstructions } from './knowledge.ts'
 import { addSuggested, listExtras, removeSkill, saveSkill, skillsDir, writtenSkill } from './extras.ts'
 import { unzip } from './zip.ts'
-import { appRootOf, assetBytes, imagesOf, loadAppMap } from './appmap.ts'
-import { appShot } from './shots.ts'
+import { APP_MAP_VERSION, appRootOf, assetBytes, imagesOf, loadAppMap } from './appmap.ts'
+import { checkFrame } from './frames.ts'
 import { diffProject, seedNotes, testNote, type Draft } from './notes.ts'
 import { reapIdle, stopStudio } from './studio.ts'
 import { startStudioTimers, studioRoute, type StudioHost } from './studio-routes.ts'
@@ -84,7 +85,7 @@ class Engine {
   /** An app's floors: the saved map, re-read in the background when the branch has moved on. */
   appFor(id: string, repo: RepoInfo, d: RepoData): AppMap | null {
     const have = this.appMaps.get(id) ?? null
-    if (!d.treeSha || have?.sha === d.treeSha || this.appBusy.has(id) || !this.gh) return have
+    if (!d.treeSha || (have?.sha === d.treeSha && have.version === APP_MAP_VERSION) || this.appBusy.has(id) || !this.gh) return have
     this.appBusy.add(id)
     loadAppMap(this.gh, repo, d.paths, d.treeSha, appRootOf(d.paths))
       .then((m) => {
@@ -348,7 +349,8 @@ class Engine {
       defaultBranch: repo.defaultBranch,
       url,
       previewUrl,
-      localPort: o.localPort ?? d.port,
+      // an app's web build runs on Expo's dev server (npx expo start --web) unless Settings says otherwise
+      localPort: o.localPort ?? (kind === 'app' ? 8081 : d.port),
       claudeProjectUrl: d.claudeProjectUrl,
       status,
       reason,
@@ -900,18 +902,13 @@ export async function handle(req: IncomingMessage, res: ServerResponse, next: ()
       return res.end(buf)
     }
 
-    case 'GET /api/app/shot': {
-      // a screenshot of the app's live web build, opened on one skin or game mode
+    case 'GET /api/app/frame': {
+      // can one of a project's own addresses be shown live in the dashboard's phone preview?
       const p = engine.projects.find((x) => x.id === url.searchParams.get('project'))
-      const q = url.searchParams.get('q') ?? ''
-      if (!p?.app || !p.app.floors.some((f) => f.galleries.some((g) => g.items.some((i) => i.shot === q)))) return json(res, 404, { error: 'not a screen this app shows' })
-      if (!p.url) return json(res, 404, { error: 'Add the app’s web address in Settings to see screenshots' })
-      const shot = await appShot(`${p.url.replace(/\/?$/, '/')}?${q}`, `${p.app.sha}${url.searchParams.get('fresh') ? Date.now() : ''}`)
-      if ('error' in shot) return json(res, 502, shot)
-      res.statusCode = 200
-      res.setHeader('Content-Type', 'image/jpeg')
-      res.setHeader('Cache-Control', 'no-cache')
-      return res.end(shot.jpg)
+      const source = url.searchParams.get('source')
+      const base = !p ? null : source === 'live' ? p.url : source === 'preview' ? p.previewUrl : source === 'local' && p.localPort ? `http://localhost:${p.localPort}/` : null
+      if (!base) return json(res, 404, { error: 'That project has no such address' })
+      return json(res, 200, await checkFrame(base))
     }
 
     case 'POST /api/notes/read': {
@@ -932,6 +929,38 @@ export async function handle(req: IncomingMessage, res: ServerResponse, next: ()
       if (!c || typeof c.id !== 'string' || !/^[\w-]{1,64}$/.test(c.id)) return json(res, 400, { error: 'bad conversation' })
       if (body.delete === true) deleteConversation(c.id)
       else saveConversation({ ...c, updated: Number(c.updated) || Date.now() })
+      return json(res, 200, { ok: true })
+    }
+
+    case 'GET /api/history':
+      // earlier threads for a site's Claude chat: project exports and sessions on this computer
+      return json(res, 200, { threads: historyFor(url.searchParams.get('project') || null, engine.projects) })
+
+    case 'GET /api/history/thread': {
+      const messages = historyThread(url.searchParams.get('id') ?? '')
+      return messages ? json(res, 200, { messages }) : json(res, 404, { error: 'That thread isn’t here any more' })
+    }
+
+    case 'GET /api/history/exports':
+      return json(res, 200, { exports: listExports(engine.projects) })
+
+    case 'POST /api/history/import': {
+      const data = await readRaw(req, 60 * 1024 * 1024)
+      if (!data) return json(res, 413, { error: 'That file is too big' })
+      let raw: unknown = null
+      try {
+        raw = JSON.parse(data.toString('utf8'))
+      } catch {
+        /* not JSON */
+      }
+      const out = importExport(raw)
+      return json(res, 'error' in out ? 400 : 200, out)
+    }
+
+    case 'POST /api/history/remove': {
+      const body = await readBody(req)
+      if (typeof body.id !== 'string') return json(res, 400, { error: 'bad id' })
+      removeExport(body.id)
       return json(res, 200, { ok: true })
     }
 

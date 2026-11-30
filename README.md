@@ -101,7 +101,7 @@ claude.ai doesn't offer an API for Projects yet, so the dashboard can't read you
 - branches Claude creates (`claude/...`)
 - pull requests that link back to a claude.ai session or project (that link becomes the project's **Claude project** button)
 - `Claude-Session:` and `Co-Authored-By: Claude` lines in commits
-- Claude Code sessions on this computer, from `~/.claude/projects`. Only the session title, folder, branch and times are read, never the conversation.
+- Claude Code sessions on this computer, from `~/.claude/projects`. For the plan, only the session title, folder, branch and times are read. The conversation is only read when you open it under **Earlier** in a site's Claude chat, and it never leaves your computer.
 
 So the projects on screen are the real sites you're working on with Claude, and each thread links back to where it lives.
 
@@ -127,15 +127,18 @@ The huts are stacked newest push first, so the top one (labelled **Latest push**
 
 ### Apps
 
-Each building's details have a **Type** switch: **Website** or **App**. A repo with an Expo / React Native, Capacitor or Flutter app in it starts as an app; anything else starts as a website. An app's floors are its **home screen** (floor 1) and then one floor per **game mode**, instead of one per page. Open the building and pick a floor to see what's on it as pictures:
+Each building's details have a **Type** switch: **Website** or **App**. A repo with an Expo / React Native, Capacitor or Flutter app in it starts as an app; anything else starts as a website. An app's floors are its **home screen** (floor 1) and then one floor per **game mode**, instead of one per page. Open the building and pick a floor:
 
-- **App skins:** the home screen in each skin, screenshotted from the live web build (`?skin=` links), and on each game's floor that game in every skin (`?game=…&skin=…`).
+- **Live phone preview:** that floor's page of the app's web build, running in a phone frame you can tap straight into and test. The home floor opens the app as it starts; a game's floor opens it on that game (`?game=…`). Switch between **Live**, **Preview** and **Localhost** (the Expo web dev server, port 8081 unless Settings says otherwise), reload it, open it bigger with the full-screen button, or in your browser.
+- **Skin picker:** when the web build reads `?skin=` links, the app's skins sit above the phone as chips. Pick one and the preview reloads in it; your choice sticks for every floor of that app.
 - **Card skins:** each deck's back and its full sheet of faces.
 - **Other images:** the textures, labels and icons in the app's assets folder.
 
-Click any of them to see it full screen. Use the arrows (or `←` `→`) to go through the rest, **Open it live** to play with the real screen, and `Esc` to close.
+Click a card design or image to see it full screen. Use the arrows (or `←` `→`) to go through the rest, and `Esc` to close.
 
-It's read from the code on GitHub each time the default branch moves: a `games` / `modes` file (`{ id, title, tagline }` entries) gives the floors, a `skins` / `themes` file the skins, and a `packs` / `decks` file the card designs, matched to images by name. An app laid out differently can describe its floors in a `blueprint.app.json` instead (`{ "floors": [{ "name", "galleries": [{ "name", "items": [{ "name", "images": [{ "path" }] }] }] }] }`). Screenshots need the app's web address (Settings, or the repo's website). The desktop app takes them itself; in the browser version they use Edge or Chrome on this computer.
+If the preview can't load, it says why instead of staying blank: the address doesn't exist yet, nothing is running on localhost (start it with `npx expo start --web`), or the page refuses to be shown inside another page (`X-Frame-Options` / CSP `frame-ancestors`). The desktop app lets your own pages show anyway; in the browser version there's a **Try anyway** button.
+
+It's read from the code on GitHub each time the default branch moves: a `games` / `modes` file (`{ id, title, tagline }` entries) gives the floors, a `skins` / `themes` file the skins, and a `packs` / `decks` file the card designs, matched to images by name. An app laid out differently can describe its floors in a `blueprint.app.json` instead (`{ "skins": { "param": "skin", "items": [{ "id", "name", "swatch" }] }, "floors": [{ "name", "link": "game=quiz", "galleries": [{ "name", "items": [{ "name", "images": [{ "path" }] }] }] }] }`). A gallery item with a `shot` query (and no images) jumps the phone preview to that screen.
 
 ![A building opened up](docs/screenshots/blueprint-dissect.jpg)
 
@@ -177,6 +180,15 @@ Conversations are kept between launches (in the app's data folder, newest 300), 
 - **Replies** read like Claude on claude.ai: the answer first, then bullets, short sections with a line between subjects, links to the pull requests, issues and pages it mentions, and a **Your call** list when you need to decide something. Code Claude edits shows as one **Changed N files** line you can open up; documents, images and exports it makes get their own card with Open and Download.
 - **Threads** are named by Claude in a few words after its first reply, and sorted into **Working**, **Waiting on you** (a question, a decision or an Allow), **Idle** and **Resolved** (folded away). Claude marks a thread resolved when the work's done, or use **✓ Resolve** / **Reopen** at the top; writing in a resolved thread opens it again.
 - **Add a skill** from the same drawer: **Upload a skill** takes a `SKILL.md`, or a `.zip` / `.skill` with a skill folder in it (the kind you download from claude.ai), and **Write one** makes a new skill from a name, when to use it, and its instructions. Pick **All my projects** (saved in `~/.claude/skills`) or **This project only** (saved in the project's `.claude/skills`, so it goes in the repo). The ✕ next to one of your skills removes it.
+
+### Earlier threads from your Claude projects
+
+Each site's Claude chat (fullscreen) has an **Earlier** section under its threads:
+
+- **The site's Claude project.** claude.ai doesn't let apps read project threads, but Claude inside a project can, so it exports them for you. In the project, say **export threads to Blueprint** (the skill of the same name does the work). Claude writes every thread, open and resolved, to `D:\Claude-Dashboard\.jarvis\project-threads\` on your PC. Open ones show first, with resolved ones folded away. Say it again to bring them up to date. If Claude can't reach your PC, it gives you the file instead: use **Settings → Threads from your Claude projects → Import an export file**. An export shows under the site whose GitHub repo the project is connected to, and under **All projects** if none matches.
+- **On this computer.** Claude Code sessions you ran on this PC (Remote Control, the terminal) are read back from `~/.claude/projects`, for the repo they ran in. The app's own threads aren't listed twice.
+
+Earlier threads are read-only. Writing in one starts a new thread here that hands Claude the conversation so far. **Open in Claude** goes to the original. With a sync folder set, exports are copied into it, so your other computer gets them too.
 
 ### Laptop and PC sharing the same chats
 
